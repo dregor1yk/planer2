@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Недельный планировщик</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f5f4f0; --surface: #ffffff; --surface2: #f9f8f5;
+    --border: #e2e0d8; --border2: #ccc9be;
+    --text: #1a1a18; --text2: #52514e; --text3: #898781;
+    --blue: #2a78d6; --green: #1baf7a; --red: #e34948; --radius: 10px;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 20px; font-size: 14px; }
+
+  /* SYNC BAR */
+  .sync-bar { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 16px; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
+  .sync-status { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text2); }
+  .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: #ccc9be; flex-shrink: 0; transition: background .3s; }
+  .sync-dot.ok { background: #1baf7a; }
+  .sync-dot.err { background: #e34948; }
+  .sync-dot.loading { background: #eda100; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .sync-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border2); background: var(--bg); font-size: 12px; color: var(--text2); cursor: pointer; font-weight: 500; transition: all .15s; }
+  .sync-btn:hover { border-color: var(--blue); color: var(--blue); }
+  .sync-time { font-size: 11px; color: var(--text3); }
+
+  /* TOP BAR */
+  .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .app-title { font-size: 20px; font-weight: 600; color: var(--text); }
+  .streak-badge { display: inline-flex; align-items: center; gap: 5px; background: #fff8e6; border: 1px solid #f5c97a; border-radius: 20px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: #7a4f00; }
+  .week-nav { display: flex; align-items: center; gap: 10px; }
+  .week-nav button { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border2); background: var(--surface); cursor: pointer; font-size: 16px; color: var(--text2); display: flex; align-items: center; justify-content: center; transition: background .15s; }
+  .week-nav button:hover { background: var(--bg); }
+  .week-label { font-size: 13px; color: var(--text2); min-width: 140px; text-align: center; font-weight: 500; }
+
+  /* KPI */
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+  .kpi-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; text-align: center; }
+  .kpi-val { font-size: 30px; font-weight: 700; color: var(--text); line-height: 1; margin-bottom: 6px; }
+  .kpi-label { font-size: 12px; color: var(--text3); text-transform: uppercase; letter-spacing: .05em; }
+
+  /* DAYS — VERTICAL CARDS */
+  .days-wrap { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+  .day-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .day-card.today { border-color: #378add; box-shadow: 0 0 0 1px #378add; }
+  .day-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #f2f1ec; border-bottom: 1px solid var(--border); }
+  .day-card.today .day-card-head { background: #e8f1fd; }
+  .day-card-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .day-name { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text2); }
+  .day-card.today .day-name { color: #185fa5; }
+  .day-date { font-size: 12px; color: var(--text3); }
+
+  .ring-wrap { position: relative; width: 54px; height: 54px; flex-shrink: 0; }
+  .ring-wrap svg { transform: rotate(-90deg); display: block; width: 54px; height: 54px; }
+  .ring-pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--text); }
+
+  .day-tasks { display: flex; flex-direction: column; }
+  .day-tasks:empty { display: none; }
+  .task-cell { display: flex; align-items: center; gap: 8px; padding: 10px 16px; cursor: pointer; transition: background .1s; min-height: 40px; border-bottom: 1px solid #eeede7; }
+  .task-cell:last-child { border-bottom: none; }
+  .task-cell:hover { background: #f5f4f0; }
+  .t-check { width: 18px; height: 18px; border-radius: 5px; border: 1.5px solid #ccc9be; flex-shrink: 0; display: flex; align-items: center; justify-content: center; transition: all .15s; }
+  .t-check.done { border-color: transparent; }
+  .t-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .t-name { font-size: 13px; color: var(--text2); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .t-name.done { text-decoration: line-through; color: var(--text3); }
+  .t-time { font-size: 11px; color: var(--text3); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .day-del { background: none; border: none; cursor: pointer; color: #ccc9be; padding: 0 2px; font-size: 14px; flex-shrink: 0; line-height: 1; }
+  .day-del:hover { color: var(--red); }
+
+  .add-day-btn { background: none; border: 1px dashed var(--border2); border-radius: 8px; margin: 8px 16px 12px; padding: 8px; font-size: 12px; color: var(--text3); cursor: pointer; width: calc(100% - 32px); transition: all .15s; display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .add-day-btn:hover { border-color: var(--blue); color: var(--blue); background: #f0f6ff; }
+
+  /* CHARTS */
+  .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
+  .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .chart-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 10px; }
+  .legend-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .leg-item { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text2); }
+  .leg-sq { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+
+  /* TEMPLATE */
+  .tmpl-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .tmpl-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .tmpl-title { font-size: 14px; font-weight: 600; color: var(--text); }
+  .btn-add { display: inline-flex; align-items: center; gap: 5px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border2); background: var(--bg); font-size: 12px; color: var(--text2); cursor: pointer; font-weight: 500; transition: all .15s; }
+  .btn-add:hover { border-color: var(--blue); color: var(--blue); background: #f0f6ff; }
+  .tmpl-table { width: 100%; border-collapse: collapse; }
+  .tmpl-table thead th { background: var(--surface2); border: 1px solid var(--border); padding: 8px 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text3); text-align: left; }
+  .tmpl-table tbody td { border: 1px solid var(--border); padding: 8px 12px; font-size: 13px; color: var(--text); }
+  .tmpl-table tbody tr:hover td { background: var(--surface2); }
+  .cat-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+  .tmpl-name-input { background: none; border: none; outline: none; font-size: 13px; color: var(--text); width: 100%; font-family: inherit; }
+  .tmpl-name-input:focus { background: #f5f9ff; border-radius: 4px; padding: 2px 4px; }
+  .del-btn { background: none; border: none; cursor: pointer; color: var(--text3); font-size: 16px; padding: 3px 6px; border-radius: 6px; display: flex; align-items: center; transition: all .15s; }
+  .del-btn:hover { color: var(--red); background: #fff0f0; }
+
+  /* MODAL */
+  .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 100; align-items: center; justify-content: center; }
+  .modal-backdrop.open { display: flex; }
+  .modal-box { background: #fff; border-radius: 14px; padding: 24px; width: 320px; max-width: calc(100vw - 32px); border: 1px solid var(--border2); }
+  .modal-title { font-size: 16px; font-weight: 700; margin-bottom: 10px; color: var(--text); }
+  .modal-scope { font-size: 11px; margin-bottom: 14px; padding: 6px 10px; border-radius: 6px; display: flex; align-items: center; gap: 6px; }
+  .mfield { width: 100%; padding: 9px 12px; margin-bottom: 10px; border: 1px solid var(--border2); border-radius: 8px; background: var(--surface2); font-size: 13px; color: var(--text); outline: none; font-family: inherit; transition: border-color .15s; }
+  .mfield:focus { border-color: var(--blue); background: #fff; }
+  .modal-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+  .mbtn { padding: 7px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid var(--border2); background: var(--bg); color: var(--text2); transition: all .15s; }
+  .mbtn:hover { background: #eee; }
+  .mbtn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .mbtn.primary:hover { background: #185fa5; }
+
+  /* LOADING OVERLAY */
+  .loading-overlay { position: fixed; inset: 0; background: rgba(245,244,240,.85); z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+  .loading-overlay.hidden { display: none; }
+  .spinner { width: 36px; height: 36px; border: 3px solid var(--border2); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-size: 14px; color: var(--text2); }
+
+  @media (max-width: 900px) {
+    .kpi-row { grid-template-columns: repeat(2,1fr); }
+    .charts-row { grid-template-columns: 1fr; }
+    body { padding: 12px; }
+  }
+  @media (max-width: 600px) {
+    .kpi-val { font-size: 22px; }
+    .kpi-card { padding: 12px; }
+    .app-title { font-size: 17px; }
+    .day-card-head { padding: 10px 12px; }
+    .task-cell { padding: 10px 12px; }
+    .add-day-btn { margin: 8px 12px 12px; width: calc(100% - 24px); }
+    /* template table would squash/overlap on narrow screens — let it scroll instead */
+    .tmpl-card { overflow-x: auto; }
+    .tmpl-table { min-width: 440px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text">Загружаем данные...</div>
+</div>
+
+<!-- SYNC BAR -->
+<div class="sync-bar">
+  <div class="sync-status">
+    <span class="sync-dot" id="syncDot"></span>
+    <span id="syncText">Подключение...</span>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <span class="sync-time" id="syncTime"></span>
+    <button class="sync-btn" onclick="syncNow()">
+      ↻ Синхронизировать
+    </button>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="app-title">Недельный планировщик</span>
+    <span class="streak-badge">🔥 <span id="streakN">0</span> дней подряд</span>
+  </div>
+  <div class="week-nav">
+    <button onclick="shiftWeek(-1)">&#8249;</button>
+    <span class="week-label" id="wlabel">–</span>
+    <button onclick="shiftWeek(1)">&#8250;</button>
+  </div>
+</div>
+
+<div class="kpi-row">
+  <div class="kpi-card"><div class="kpi-val" id="kTotal">0</div><div class="kpi-label">Задач на неделю</div></div>
+  <div class="kpi-card"><div class="kpi-val" id="kDone">0</div><div class="kpi-label">Выполнено</div></div>
+  <div class="kpi-card"><div class="kpi-val" id="kPct">0%</div><div class="kpi-label">Прогресс</div></div>
+  <div class="kpi-card"><div class="kpi-val" id="kBest" style="font-size:18px">–</div><div class="kpi-label">Лучший день</div></div>
+</div>
+
+<div class="days-wrap" id="daysWrap"></div>
+
+<div class="charts-row">
+  <div class="chart-card">
+    <div class="chart-title">Прогресс по дням</div>
+    <div class="legend-wrap">
+      <span class="leg-item"><span class="leg-sq" style="background:#1baf7a"></span>≥ 80%</span>
+      <span class="leg-item"><span class="leg-sq" style="background:#2a78d6"></span>≥ 50%</span>
+      <span class="leg-item"><span class="leg-sq" style="background:#ccc9be"></span>&lt; 50%</span>
+    </div>
+    <div style="position:relative;height:160px"><canvas id="barC"></canvas></div>
+  </div>
+  <div class="chart-card">
+    <div class="chart-title">По категориям</div>
+    <div class="legend-wrap" id="pieLegend"></div>
+    <div style="position:relative;height:160px"><canvas id="pieC"></canvas></div>
+  </div>
+</div>
+
+<div class="tmpl-card">
+  <div class="tmpl-header">
+    <span class="tmpl-title">Шаблон задач — повторяются каждую неделю</span>
+    <button class="btn-add" onclick="openModal()">+ Добавить задачу</button>
+  </div>
+  <table class="tmpl-table">
+    <thead>
+      <tr>
+        <th style="width:32px">#</th>
+        <th>Название</th>
+        <th style="width:120px">Категория</th>
+        <th style="width:80px">Время</th>
+        <th style="width:50px"></th>
+      </tr>
+    </thead>
+    <tbody id="tmplBody"></tbody>
+  </table>
+</div>
+
+<!-- MODAL -->
+<div class="modal-backdrop" id="modalBg">
+  <div class="modal-box">
+    <div class="modal-title" id="modalTitle">Новая задача</div>
+    <div class="modal-scope" id="modalScope">
+      <span id="modalScopeText"></span>
+    </div>
+    <input class="mfield" id="mName" placeholder="Название задачи" />
+    <select class="mfield" id="mCat"></select>
+    <input class="mfield" id="mTime" placeholder="Время (например: 07:00)" />
+    <div class="modal-btns">
+      <button class="mbtn" onclick="closeModal()">Отмена</button>
+      <button class="mbtn primary" onclick="saveModal()">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyT_5VPe50uv3hwL9q7-LPAG_AVXu5z-HB1E4097dAmatx8G5HwshIhrJsY383nKWl5HQ/exec';
+
+const CATS = [
+  {id:'sport',   name:'Тренировка', color:'#1baf7a', bg:'#e1f5ee', tc:'#0f6e56'},
+  {id:'work',    name:'Работа',     color:'#2a78d6', bg:'#e6f1fb', tc:'#185fa5'},
+  {id:'health',  name:'Здоровье',   color:'#eda100', bg:'#faeeda', tc:'#854f0b'},
+  {id:'learn',   name:'Обучение',   color:'#4a3aa7', bg:'#eeedfe', tc:'#3c3489'},
+  {id:'personal',name:'Личное',     color:'#e34948', bg:'#fcebeb', tc:'#a32d2d'},
+];
+const MO   = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+const MOFL = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+const DN   = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const DFU  = ['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
+
+let S = {
+  weekOff: 0,
+  tasks: [
+    {id:'t1', name:'Утренняя тренировка', cat:'sport',    time:'07:00'},
+    {id:'t2', name:'Рабочие задачи',      cat:'work',     time:'09:00'},
+    {id:'t3', name:'Обеденная прогулка',  cat:'health',   time:'13:00'},
+    {id:'t4', name:'Чтение / обучение',   cat:'learn',    time:'20:00'},
+    {id:'t5', name:'Планирование дня',    cat:'personal', time:'08:30'},
+  ],
+  dayTasks: {},
+  done: {}
+};
+
+let _saveTimer = null;
+let _modalDateStr = null;
+let _lastSync = null;
+let bChart, pChart;
+
+// ── SYNC ────────────────────────────────────────────────────────────────────
+
+function setSyncStatus(state, msg) {
+  const dot = document.getElementById('syncDot');
+  const txt = document.getElementById('syncText');
+  dot.className = 'sync-dot ' + state;
+  txt.textContent = msg;
+}
+
+async function loadFromCloud() {
+  setSyncStatus('loading', 'Загрузка...');
+  try {
+    const res = await fetch(API + '?action=load', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const text = await res.text();
+    const data = JSON.parse(text);
+    if (data && Object.keys(data).length > 0) {
+      // keep weekOff from current session
+      const weekOff = S.weekOff;
+      S = { ...S, ...data };
+      S.weekOff = weekOff;
+      if (!S.dayTasks) S.dayTasks = {};
+    }
+    setSyncStatus('ok', 'Синхронизировано ✓');
+    _lastSync = new Date();
+    updateSyncTime();
+  } catch(e) {
+    setSyncStatus('err', 'Нет соединения — данные локальные');
+    try {
+      const r = localStorage.getItem('pl_backup');
+      if (r) { const p = JSON.parse(r); S = { ...S, ...p }; if (!S.dayTasks) S.dayTasks = {}; }
+    } catch(_) {}
+  }
+}
+
+async function saveToCloud() {
+  setSyncStatus('loading', 'Сохранение...');
+  try { localStorage.setItem('pl_backup', JSON.stringify(S)); } catch(_) {}
+  try {
+    // Google Apps Script requires no-cors for POST from browser
+    await fetch(API, {
+      method: 'POST',
+      mode: 'no-cors',
+      body: JSON.stringify(S),
+      headers: { 'Content-Type': 'text/plain' }
+    });
+    // no-cors returns opaque response — if no exception, assume success
+    setSyncStatus('ok', 'Сохранено ✓');
+    _lastSync = new Date();
+    updateSyncTime();
+  } catch(e) {
+    setSyncStatus('err', 'Ошибка сети — данные сохранены локально');
+  }
+}
+
+function scheduleSave() {
+  clearTimeout(_saveTimer);
+  _saveTimer = setTimeout(() => saveToCloud(), 1500);
+}
+
+function syncNow() {
+  loadFromCloud().then(() => render());
+}
+
+function updateSyncTime() {
+  if (!_lastSync) return;
+  const h = _lastSync.getHours().toString().padStart(2,'0');
+  const m = _lastSync.getMinutes().toString().padStart(2,'0');
+  document.getElementById('syncTime').textContent = 'Обновлено в ' + h + ':' + m;
+}
+
+// auto-refresh every 30 seconds (to catch changes from other devices)
+setInterval(() => {
+  loadFromCloud().then(() => render());
+}, 30000);
+
+// ── HELPERS ─────────────────────────────────────────────────────────────────
+
+function weekDates(off=0) {
+  const n=new Date(), dow=(n.getDay()+6)%7;
+  const mon=new Date(n); mon.setDate(n.getDate()-dow+off*7);
+  return Array.from({length:7},(_,i)=>{ const d=new Date(mon); d.setDate(mon.getDate()+i); return d; });
+}
+function dk(d) { return d.toISOString().slice(0,10); }
+function allTasksForDay(ds) { return [...S.tasks, ...(S.dayTasks[ds]||[])]; }
+function dayStats(ds) {
+  const all=allTasksForDay(ds);
+  const t=all.length, d=all.filter(x=>S.done[ds+'|'+x.id]).length;
+  return {total:t, done:d, pct:t?Math.round(d/t*100):0};
+}
+function streak() {
+  let s=0; const t=new Date();
+  for(let i=0;i<60;i++) {
+    const d=new Date(t); d.setDate(t.getDate()-i);
+    if(dayStats(dk(d)).pct>=50) s++; else if(i>0) break;
+  }
+  return s;
+}
+
+function toggle(ds,tid) {
+  const k=ds+'|'+tid;
+  S.done[k]=!S.done[k];
+  scheduleSave();
+  render();
+}
+
+// ── RENDER ───────────────────────────────────────────────────────────────────
+
+function render() {
+  const dates=weekDates(S.weekOff);
+  const today=dk(new Date());
+
+  document.getElementById('streakN').textContent=streak();
+  const d0=dates[0],d6=dates[6];
+  document.getElementById('wlabel').textContent=d0.getDate()+' '+MO[d0.getMonth()]+' – '+d6.getDate()+' '+MO[d6.getMonth()];
+
+  let tot=0,dn=0,bestPct=-1,bestDay='–';
+  dates.forEach((d,i)=>{ const st=dayStats(dk(d)); tot+=st.total; dn+=st.done; if(st.pct>bestPct){bestPct=st.pct;bestDay=DFU[i].slice(0,3)+' '+d.getDate();} });
+  document.getElementById('kTotal').textContent=tot;
+  document.getElementById('kDone').textContent=dn;
+  document.getElementById('kPct').textContent=tot?Math.round(dn/tot*100)+'%':'0%';
+  document.getElementById('kBest').textContent=bestDay;
+
+  // DAYS — vertical cards (one card per day)
+  const CHECK_SVG='<svg width="11" height="11" viewBox="0 0 10 10"><polyline points="1.5,5 4,7.5 8.5,2.5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const wrap=document.getElementById('daysWrap');
+  wrap.innerHTML='';
+
+  dates.forEach((d,i)=>{
+    const ds=dk(d),isT=ds===today,{pct}=dayStats(ds);
+    const R=24,C=2*Math.PI*R,dash=C*(pct/100);
+    const rc=pct>=80?'#1baf7a':pct>=50?'#2a78d6':'#ccc9be';
+
+    const card=document.createElement('div');
+    card.className='day-card'+(isT?' today':'');
+
+    // header: day name + date on the left, progress ring on the right
+    const head=document.createElement('div');
+    head.className='day-card-head';
+    head.innerHTML=`<div class="day-card-title">
+        <span class="day-name">${DFU[i]}</span>
+        <span class="day-date">${d.getDate()} ${MOFL[d.getMonth()]}</span>
+      </div>
+      <div class="ring-wrap"><svg width="54" height="54" viewBox="0 0 60 60"><circle cx="30" cy="30" r="${R}" fill="none" stroke="#e2e0d8" stroke-width="5"/><circle cx="30" cy="30" r="${R}" fill="none" stroke="${rc}" stroke-width="5" stroke-dasharray="${dash.toFixed(1)} ${(C-dash).toFixed(1)}" stroke-linecap="round"/></svg><div class="ring-pct">${pct}%</div></div>`;
+    card.appendChild(head);
+
+    // task list
+    const list=document.createElement('div');
+    list.className='day-tasks';
+
+    const buildCell=(t,isDone,delIdx)=>{
+      const cat=CATS.find(c=>c.id===t.cat)||CATS[0];
+      const cell=document.createElement('div'); cell.className='task-cell';
+      cell.innerHTML=`<span class="t-check${isDone?' done':''}" style="${isDone?'background:'+cat.color+';border-color:'+cat.color:''}">${isDone?CHECK_SVG:''}</span>`+
+        `<span class="t-dot" style="background:${cat.color}"></span>`+
+        `<span class="t-name${isDone?' done':''}" title="${t.name}">${t.name}</span>`+
+        (t.time?`<span class="t-time">${t.time}</span>`:'')+
+        (delIdx!=null?`<button class="day-del" title="Удалить" onclick="event.stopPropagation();delDayTask('${ds}',${delIdx})">✕</button>`:'');
+      cell.onclick=()=>toggle(ds,t.id);
+      return cell;
+    };
+
+    // template tasks (repeat every day)
+    S.tasks.forEach(t=>list.appendChild(buildCell(t,!!S.done[ds+'|'+t.id],null)));
+    // day-specific tasks
+    (S.dayTasks[ds]||[]).forEach((t,taskIdx)=>list.appendChild(buildCell(t,!!S.done[ds+'|'+t.id],taskIdx)));
+
+    card.appendChild(list);
+
+    // add-task button
+    const addBtn=document.createElement('button');
+    addBtn.className='add-day-btn';
+    addBtn.textContent='+ задача';
+    addBtn.onclick=()=>openModal(ds);
+    card.appendChild(addBtn);
+
+    wrap.appendChild(card);
+  });
+
+  renderTmpl();
+  renderCharts(dates);
+}
+
+function renderTmpl() {
+  const sel=document.getElementById('mCat');
+  if(sel){ sel.innerHTML=''; CATS.forEach(c=>{ const o=document.createElement('option'); o.value=c.id; o.textContent=c.name; sel.appendChild(o); }); }
+  const tbody=document.getElementById('tmplBody'); tbody.innerHTML='';
+  S.tasks.forEach((t,i)=>{
+    const cat=CATS.find(c=>c.id===t.cat)||CATS[0];
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td style="color:#898781;font-size:12px;text-align:center">${i+1}</td>
+      <td><input class="tmpl-name-input" value="${t.name}" onchange="S.tasks[${i}].name=this.value;scheduleSave();render()" /></td>
+      <td><span class="cat-badge" style="background:${cat.bg};color:${cat.tc}">${cat.name}</span></td>
+      <td style="color:#898781;font-size:12px">${t.time||'–'}</td>
+      <td><button class="del-btn" onclick="delTask(${i})" title="Удалить задачу">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+      </button></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function renderCharts(dates) {
+  const labels=dates.map((_,i)=>DN[i]);
+  const pcts=dates.map(d=>dayStats(dk(d)).pct);
+  const bgC=pcts.map(p=>p>=80?'#1baf7a':p>=50?'#2a78d6':'#ccc9be');
+
+  if(bChart) bChart.destroy();
+  bChart=new Chart(document.getElementById('barC'),{
+    type:'bar',
+    data:{labels,datasets:[{label:'%',data:pcts,backgroundColor:bgC,borderRadius:5,borderSkipped:false,maxBarThickness:28}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.y+'%'}}},
+      scales:{y:{max:100,ticks:{callback:v=>v+'%',font:{size:10},color:'#898781'},grid:{color:'#e8e7e0'},border:{display:false}},
+        x:{ticks:{font:{size:11},color:'#52514e'},grid:{display:false},border:{display:false}}}}
+  });
+
+  const catDone={};
+  CATS.forEach(c=>{catDone[c.id]=0;});
+  dates.forEach(d=>{ allTasksForDay(dk(d)).forEach(t=>{ if(S.done[dk(d)+'|'+t.id]) catDone[t.cat]=(catDone[t.cat]||0)+1; }); });
+  const pieData=CATS.map(c=>catDone[c.id]||0);
+  const hasAny=pieData.some(v=>v>0);
+
+  document.getElementById('pieLegend').innerHTML=CATS.map((c,i)=>
+    `<span class="leg-item"><span class="leg-sq" style="background:${c.color}"></span>${c.name} (${pieData[i]})</span>`
+  ).join('');
+
+  if(pChart) pChart.destroy();
+  pChart=new Chart(document.getElementById('pieC'),{
+    type:'doughnut',
+    data:{labels:CATS.map(c=>c.name),datasets:[{data:hasAny?pieData:CATS.map(()=>1),
+      backgroundColor:hasAny?CATS.map(c=>c.color):CATS.map(c=>c.color+'55'),
+      borderWidth:3,borderColor:'#fff',hoverOffset:5}]},
+    options:{responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.label+': '+c.parsed+(hasAny?' выпол.':'')}}}}
+  });
+}
+
+// ── MODAL ────────────────────────────────────────────────────────────────────
+
+function openModal(ds) {
+  _modalDateStr = ds || null;
+  document.getElementById('mName').value='';
+  document.getElementById('mTime').value='';
+  if(ds){
+    const d=new Date(ds+'T12:00:00');
+    const label=d.getDate()+' '+MOFL[d.getMonth()]+' ('+DFU[(d.getDay()+6)%7]+')';
+    document.getElementById('modalTitle').textContent='Добавить задачу';
+    document.getElementById('modalScopeText').textContent='Только на '+label;
+    document.getElementById('modalScope').style.cssText='background:#e8f1fd;color:#185fa5;font-size:11px;margin-bottom:14px;padding:6px 10px;border-radius:6px;display:flex;align-items:center;gap:6px';
+  } else {
+    document.getElementById('modalTitle').textContent='Новая задача в шаблон';
+    document.getElementById('modalScopeText').textContent='Будет добавлена во все дни каждой недели';
+    document.getElementById('modalScope').style.cssText='background:#f2f1ec;color:#52514e;font-size:11px;margin-bottom:14px;padding:6px 10px;border-radius:6px;display:flex;align-items:center;gap:6px';
+  }
+  document.getElementById('modalBg').className='modal-backdrop open';
+  setTimeout(()=>document.getElementById('mName').focus(),50);
+}
+
+function closeModal() { document.getElementById('modalBg').className='modal-backdrop'; _modalDateStr=null; }
+
+function saveModal() {
+  const name=document.getElementById('mName').value.trim();
+  if(!name) return;
+  const task={id:'t'+Date.now(),name,cat:document.getElementById('mCat').value||'personal',time:document.getElementById('mTime').value.trim()};
+  if(_modalDateStr){
+    if(!S.dayTasks[_modalDateStr]) S.dayTasks[_modalDateStr]=[];
+    S.dayTasks[_modalDateStr].push(task);
+  } else {
+    S.tasks.push(task);
+  }
+  scheduleSave(); closeModal(); render();
+}
+
+function delTask(i) {
+  if(confirm('Удалить задачу «'+S.tasks[i].name+'» из шаблона?')){ S.tasks.splice(i,1); scheduleSave(); render(); }
+}
+function delDayTask(ds,i) {
+  if(confirm('Удалить задачу «'+S.dayTasks[ds][i].name+'»?')){ S.dayTasks[ds].splice(i,1); scheduleSave(); render(); }
+}
+function shiftWeek(d) { S.weekOff+=d; render(); }
+
+document.getElementById('modalBg').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeModal(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+
+// ── INIT ─────────────────────────────────────────────────────────────────────
+
+(async function init() {
+  await loadFromCloud();
+  render();
+  document.getElementById('loadingOverlay').classList.add('hidden');
+})();
+</script>
+</body>
+</html>
